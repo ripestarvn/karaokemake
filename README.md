@@ -1,5 +1,5 @@
 <div align="center">
-<img width="1200" height="475" alt="GHBanner" src="https://cdn.phototourl.com/free/2026-08-23-ae9a95c4-6fda-45ca-bf95-d257165ca55d.png" />
+<img width="600" height="600" alt="GHBanner" src="https://cdn.phototourl.com/free/2026-08-23-ae9a95c4-6fda-45ca-bf95-d257165ca55d.png" />
 </div>
 
 # Karaoke Make
