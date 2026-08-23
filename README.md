@@ -1,5 +1,5 @@
 <div align="center">
-<img width="600" height="600" alt="GHBanner" src="https://cdn.discordapp.com/attachments/1490362575085506773/1539182088346009610/MUSTUDIOLOGO.png?ex=6a856286&is=6a841106&hm=9bdf0b6c0ca9bc4790582791ff514b88586770a4126712471598d83d2921ab5a&" />
+<img width="1200" height="475" alt="GHBanner" src="https://cdn.phototourl.com/free/2026-08-23-ae9a95c4-6fda-45ca-bf95-d257165ca55d.png" />
 </div>
 
 # Karaoke Make
@@ -28,9 +28,15 @@ Luồng sử dụng chính của app gồm các bước:
 
 4. **Chỉnh sửa hiển thị (Editor):** Màn hình `EditorScreen` cho phép tuỳ chỉnh giao diện chữ hát karaoke: font chữ, cỡ chữ, màu chữ (lúc chờ / lúc đang hát), màu viền, đổ bóng, kiểu nền (ô cờ, xanh lá, đen, gradient), bố cục 1 hoặc 2 dòng, căn lề, độ trễ đồng bộ toàn cục, tín hiệu đếm ngược (dấu chấm) trước mỗi câu...
 
-5. **Xem trước & phát lại:** App vẽ dạng sóng âm thanh (waveform) trên timeline, cho phép tua, chỉnh tốc độ phát, xem trực tiếp hiệu ứng chữ chạy theo nhạc.
+5. **Quản lý font chữ tùy chỉnh:** Người dùng có thể nhập (import) font `.ttf`/`.otf`/`.ttc`/`.woff`/`.woff2` từ máy vào app (`CustomFontManager`), app tự kiểm tra tính hợp lệ của font, lưu trữ riêng theo từng thiết bị, và cho phép xoá font đã nhập. Font tuỳ chỉnh dùng được cả trong lúc xem trước (Compose) lẫn khi render video xuất ra.
 
-6. **Xuất kết quả:**
+6. **Chuyển đổi Romaji → Hiragana/Katakana:** Với các bài hát tiếng Nhật gõ theo kiểu Romaji (La-tinh hoá), `RomajiConverter` cho phép chuyển toàn bộ âm tiết đã đồng bộ thời gian sang chữ Hiragana hoặc Katakana chỉ bằng một thao tác, giữ nguyên mốc thời gian đã canh.
+
+7. **Nhật ký hoạt động & chẩn đoán (Log Viewer):** `AppLogger` ghi lại các thao tác, thông tin, cảnh báo và lỗi trong suốt quá trình dùng app (tối đa 500 dòng gần nhất). Người dùng xem lại toàn bộ nhật ký qua `LogViewerDialog` trong phần Cài đặt, lọc theo cấp độ (ACTION/INFO/WARN/ERROR), và sao chép ra để gửi báo lỗi khi cần.
+
+8. **Xem trước & phát lại:** App vẽ dạng sóng âm thanh (waveform) trên timeline, cho phép tua, chỉnh tốc độ phát, xem trực tiếp hiệu ứng chữ chạy theo nhạc.
+
+9. **Xuất kết quả:**
    - **Xuất phụ đề `.srt`** để dùng với các phần mềm video khác.
    - **Xuất video `.mp4`** hoàn chỉnh: app dùng `MediaCodec`/`MediaMuxer` của Android để vẽ từng khung hình (chữ + nền + hiệu ứng) rồi mã hoá thành video, ghép với track âm thanh.
 
@@ -51,12 +57,12 @@ app/src/main/java/com/example/
 │   ├── ProjectDao.kt        # Truy vấn Room
 │   └── ProjectRepository.kt # Lớp trung gian truy cập dữ liệu
 ├── ui/
-│   ├── dialogs/              # Hộp thoại Cài đặt, Hướng dẫn sử dụng
+│   ├── dialogs/              # Hộp thoại Cài đặt, Hướng dẫn sử dụng, Nhật ký hoạt động (LogViewerDialog)
 │   ├── editor/                # Màn hình chỉnh sửa + timeline dạng sóng
 │   ├── home/                  # Màn hình danh sách dự án
 │   ├── settings/              # Lưu trữ tuỳ chọn ứng dụng
 │   ├── theme/                 # Màu sắc, kiểu chữ, theme sáng/tối
-│   └── util/                  # Đa ngôn ngữ (Localization)
+│   └── util/                  # Đa ngôn ngữ, AppLogger, CustomFontManager, RomajiConverter
 └── viewmodel/
     └── KaraokeViewModel.kt   # Toàn bộ logic nghiệp vụ (phát nhạc, đồng bộ, xuất file)
 ```
@@ -101,9 +107,15 @@ The core workflow is:
 
 4. **Edit the look (Editor):** `EditorScreen` lets the user customize the on-screen lyrics: font, size, idle/active text color, outline color, shadow, background style (checkerboard, solid green, black, gradient), one- or two-row layout, alignment, a global sync offset, and a countdown "signal" (dots) before each line.
 
-5. **Preview & playback:** The app renders a waveform timeline, supports seeking and adjustable playback speed, and shows the lyrics animation live in sync with the audio.
+5. **Custom font management:** Users can import `.ttf`/`.otf`/`.ttc`/`.woff`/`.woff2` font files from their device (`CustomFontManager`); the app validates the font, stores it locally per device, and lets the user delete imported fonts. Custom fonts are used both in the live Compose preview and in the rendered export video.
 
-6. **Export:**
+6. **Romaji → Hiragana/Katakana conversion:** For Japanese lyrics typed in Romaji, `RomajiConverter` can convert all time-synced syllables to Hiragana or Katakana in one action, preserving the timing already synced.
+
+7. **Activity & diagnostic logs (Log Viewer):** `AppLogger` records user actions, info, warnings, and errors throughout the session (up to the last 500 entries). Users can review the full log via `LogViewerDialog` in Settings, filter by level (ACTION/INFO/WARN/ERROR), and copy it out for bug reports.
+
+8. **Preview & playback:** The app renders a waveform timeline, supports seeking and adjustable playback speed, and shows the lyrics animation live in sync with the audio.
+
+9. **Export:**
    - **Export `.srt` subtitles** for use in other video tools.
    - **Export a full `.mp4` video:** the app uses Android's `MediaCodec`/`MediaMuxer` to render each frame (lyrics + background + effects), encode it, and mux it with the audio track.
 
@@ -124,12 +136,12 @@ app/src/main/java/com/example/
 │   ├── ProjectDao.kt        # Room queries
 │   └── ProjectRepository.kt # Data access layer
 ├── ui/
-│   ├── dialogs/               # Settings & usage-notes dialogs
+│   ├── dialogs/               # Settings, usage-notes, and Log Viewer dialogs
 │   ├── editor/                 # Editor screen + waveform timeline
 │   ├── home/                   # Project list screen
 │   ├── settings/               # App settings persistence
 │   ├── theme/                  # Colors, typography, light/dark theme
-│   └── util/                   # Localization
+│   └── util/                   # Localization, AppLogger, CustomFontManager, RomajiConverter
 └── viewmodel/
     └── KaraokeViewModel.kt   # All business logic (playback, sync, export)
 ```
