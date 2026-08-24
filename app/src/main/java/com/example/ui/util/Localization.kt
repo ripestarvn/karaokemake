@@ -183,6 +183,9 @@ object Localization {
         "romaji_converter_desc" to "Chuyển các âm tiết đã đồng bộ từ Romaji sang Hiragana, Katakana hoặc ghép chữ gốc (Kanji)",
         "to_hiragana" to "Romaji -> Hiragana",
         "to_katakana" to "Romaji -> Katakana",
+        "to_romaji" to "Nhật -> Romaji",
+        "convert_japanese_btn" to "🇯🇵 Chuyển Tiếng Nhật -> Romaji Âm Tiết",
+        "convert_japanese_desc" to "Tự động tách âm Kanji/Kana thành Romaji có gạch nối để gõ nhịp (VD: また、心は傷ついた -> Ma-ta, ko-ko-ro wa ki-zu-tsu-i-ta)",
         "apply_original_script" to "Ghép Lời Gốc (Kanji/Kana)",
         "add_custom_font" to "+ Thêm Phông Chữ (TTF/OTF)",
         "custom_fonts_header" to "PHÔNG CHỮ TÙY CHỌN & HỆ THỐNG"
@@ -364,6 +367,9 @@ object Localization {
         "romaji_converter_desc" to "Convert synchronized Romaji syllables to Hiragana, Katakana, or apply original script (Kanji)",
         "to_hiragana" to "Romaji -> Hiragana",
         "to_katakana" to "Romaji -> Katakana",
+        "to_romaji" to "Japanese -> Romaji",
+        "convert_japanese_btn" to "🇯🇵 Convert Japanese -> Romaji Syllables",
+        "convert_japanese_desc" to "Auto convert Kanji/Kana to hyphenated Romaji for syllable sync (e.g. また、心は傷ついた -> Ma-ta, ko-ko-ro wa ki-zu-tsu-i-ta)",
         "apply_original_script" to "Apply Original Script (Kanji/Kana)",
         "add_custom_font" to "+ Add Custom Font (TTF/OTF)",
         "custom_fonts_header" to "CUSTOM & SYSTEM FONTS"

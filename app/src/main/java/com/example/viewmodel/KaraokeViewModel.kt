@@ -735,6 +735,16 @@ class KaraokeViewModel(application: Application) : AndroidViewModel(application)
         AppLogger.action("Romaji", "Converted ${current.size} synced syllables to Katakana")
     }
 
+    fun convertLyricsJapaneseToRomaji(): String {
+        val project = _activeProject.value ?: return ""
+        val converted = RomajiConverter.convertJapaneseLyricsToHyphenatedRomaji(project.lyricsText)
+        updateLyricsText(converted)
+        parseLyricsToSyllablesQueue(converted)
+        saveActiveProject()
+        AppLogger.action("Lyrics", "Converted Japanese lyrics to hyphenated Romaji for syllable rhythm sync")
+        return converted
+    }
+
     fun applyOriginalLyricsToTimeline(originalText: String): Int {
         val current = _syncedSyllables.value
         if (current.isEmpty() || originalText.isBlank()) return 0

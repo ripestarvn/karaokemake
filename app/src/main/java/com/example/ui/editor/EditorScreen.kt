@@ -600,6 +600,20 @@ fun EditorScreen(
                                     Text("Chuẩn Hóa", fontSize = 10.sp, fontWeight = FontWeight.Bold)
                                 }
 
+                                Button(
+                                    onClick = {
+                                        val res = viewModel.convertLyricsJapaneseToRomaji()
+                                        localLyricsText = res
+                                        Toast.makeText(context, if (currentLang == Localization.Language.VN) "Đã chuyển tiếng Nhật sang Romaji âm tiết để gõ nhịp!" else "Converted Japanese to Romaji syllables!", Toast.LENGTH_SHORT).show()
+                                    },
+                                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF6750A4), contentColor = Color(0xFFFFD700)),
+                                    shape = RoundedCornerShape(6.dp),
+                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                                    modifier = Modifier.height(32.dp)
+                                ) {
+                                    Text("🇯🇵 Nhật -> Romaji", fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                                }
+
                                 Spacer(modifier = Modifier.weight(1f))
 
                                 OutlinedButton(
@@ -727,13 +741,31 @@ fun EditorScreen(
                             ) {
                                 val nextSyllable = syllablesQueue.getOrNull(currentSyncIndex)
                                 Text(Localization.get("waiting_word", currentLang), fontSize = 10.sp, color = Color.LightGray)
-                                Text(
-                                    text = nextSyllable?.text ?: "[ ${if (currentLang == Localization.Language.VN) "Đã đồng bộ hết" else "All Synced"} ]",
-                                    fontSize = 24.sp,
-                                    fontWeight = FontWeight.Black,
-                                    color = if (nextSyllable != null) Color(0xFF4CAF50) else Color.Gray,
-                                    textAlign = TextAlign.Center
-                                )
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.Center
+                                ) {
+                                    Text(
+                                        text = nextSyllable?.text ?: "[ ${if (currentLang == Localization.Language.VN) "Đã đồng bộ hết" else "All Synced"} ]",
+                                        fontSize = 24.sp,
+                                        fontWeight = FontWeight.Black,
+                                        color = if (nextSyllable != null) Color(0xFF4CAF50) else Color.Gray,
+                                        textAlign = TextAlign.Center
+                                    )
+                                    if (nextSyllable?.joinWithNext == true) {
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Box(
+                                            modifier = Modifier
+                                                .background(Color(0xFF6750A4), RoundedCornerShape(4.dp))
+                                                .padding(horizontal = 4.dp, vertical = 2.dp)
+                                        ) {
+                                            Text("NỐI ÂM (-)", color = Color.White, fontSize = 8.sp, fontWeight = FontWeight.Bold)
+                                        }
+                                    }
+                                }
+                                if (nextSyllable != null && nextSyllable.originalWord.isNotBlank() && nextSyllable.originalWord != nextSyllable.text) {
+                                    Text("Từ gốc: ${nextSyllable.originalWord}", fontSize = 9.5.sp, color = Color(0xFFFFD700))
+                                }
                                 Spacer(modifier = Modifier.height(4.dp))
                                 Text(
                                     "${Localization.get("progress", currentLang)}: ${currentSyncIndex}/${syllablesQueue.size} ${Localization.get("words", currentLang)}",
@@ -824,9 +856,22 @@ fun EditorScreen(
                             // Japanese Romaji & Original text conversion quick toolbar
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                horizontalArrangement = Arrangement.spacedBy(3.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
+                                Button(
+                                    onClick = {
+                                        viewModel.convertLyricsJapaneseToRomaji()
+                                        Toast.makeText(context, if (currentLang == Localization.Language.VN) "Đã chuyển lời sang Romaji âm tiết!" else "Converted to Romaji syllables!", Toast.LENGTH_SHORT).show()
+                                    },
+                                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF1B5E20), contentColor = Color(0xFF81C784)),
+                                    shape = RoundedCornerShape(4.dp),
+                                    contentPadding = PaddingValues(horizontal = 2.dp, vertical = 2.dp),
+                                    modifier = Modifier.weight(1f).height(28.dp)
+                                ) {
+                                    Text("🇯🇵 Romaji", fontSize = 7.5.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                                }
+
                                 Button(
                                     onClick = {
                                         viewModel.convertSyncedSyllablesToHiragana()
@@ -834,10 +879,10 @@ fun EditorScreen(
                                     },
                                     colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF5C3317), contentColor = Color(0xFFFFD700)),
                                     shape = RoundedCornerShape(4.dp),
-                                    contentPadding = PaddingValues(horizontal = 4.dp, vertical = 2.dp),
+                                    contentPadding = PaddingValues(horizontal = 2.dp, vertical = 2.dp),
                                     modifier = Modifier.weight(1f).height(28.dp)
                                 ) {
-                                    Text("🇯🇵 Hiragana", fontSize = 8.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                                    Text("あ Hiragana", fontSize = 7.5.sp, fontWeight = FontWeight.Bold, maxLines = 1)
                                 }
 
                                 Button(
@@ -847,10 +892,10 @@ fun EditorScreen(
                                     },
                                     colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF2C3E50), contentColor = Color(0xFF00FFFF)),
                                     shape = RoundedCornerShape(4.dp),
-                                    contentPadding = PaddingValues(horizontal = 4.dp, vertical = 2.dp),
+                                    contentPadding = PaddingValues(horizontal = 2.dp, vertical = 2.dp),
                                     modifier = Modifier.weight(1f).height(28.dp)
                                 ) {
-                                    Text("🎌 Katakana", fontSize = 8.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                                    Text("ア Katakana", fontSize = 7.5.sp, fontWeight = FontWeight.Bold, maxLines = 1)
                                 }
 
                                 OutlinedButton(
@@ -858,10 +903,10 @@ fun EditorScreen(
                                     colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFFD0BCFF)),
                                     border = BorderStroke(1.dp, Color(0xFFD0BCFF)),
                                     shape = RoundedCornerShape(4.dp),
-                                    contentPadding = PaddingValues(horizontal = 4.dp, vertical = 2.dp),
-                                    modifier = Modifier.weight(1.1f).height(28.dp)
+                                    contentPadding = PaddingValues(horizontal = 2.dp, vertical = 2.dp),
+                                    modifier = Modifier.weight(1.05f).height(28.dp)
                                 ) {
-                                    Text("📝 Lời Gốc", fontSize = 8.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                                    Text("📝 Lời Gốc", fontSize = 7.5.sp, fontWeight = FontWeight.Bold, maxLines = 1)
                                 }
                             }
 
@@ -1318,6 +1363,21 @@ fun EditorScreen(
                                             ) {
                                                 Text(Localization.get("to_katakana", currentLang), fontSize = 8.5.sp, fontWeight = FontWeight.Bold, maxLines = 1)
                                             }
+                                        }
+
+                                        Spacer(modifier = Modifier.height(6.dp))
+
+                                        Button(
+                                            onClick = {
+                                                viewModel.convertLyricsJapaneseToRomaji()
+                                                Toast.makeText(context, if (currentLang == Localization.Language.VN) "Đã chuyển lời Nhật sang Romaji âm tiết!" else "Converted Japanese lyrics to Romaji syllables!", Toast.LENGTH_SHORT).show()
+                                            },
+                                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF1B5E20), contentColor = Color(0xFF81C784)),
+                                            shape = RoundedCornerShape(6.dp),
+                                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                                            modifier = Modifier.fillMaxWidth().height(32.dp)
+                                        ) {
+                                            Text(Localization.get("convert_japanese_btn", currentLang), fontSize = 9.sp, fontWeight = FontWeight.Bold)
                                         }
 
                                         Spacer(modifier = Modifier.height(6.dp))
