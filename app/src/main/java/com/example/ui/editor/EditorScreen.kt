@@ -32,6 +32,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
@@ -2415,12 +2416,27 @@ fun TextWithStrokeAndShadow(
     shadowColor: Color,
     shadowRadiusPx: Float
 ) {
+    if (text.isEmpty()) return
+
     val context = LocalContext.current
+    val localDensity = LocalDensity.current
+
+    // Dynamically calculate accurate text bounding width based on real Paint metrics
+    val textWidthDp = remember(text, fontSize, fontName, localDensity.density) {
+        val p = android.graphics.Paint().apply {
+            isAntiAlias = true
+            textSize = fontSize * localDensity.density
+            typeface = CustomFontManager.getAndroidTypeface(fontName, context)
+        }
+        val measuredPx = p.measureText(text)
+        with(localDensity) { measuredPx.toDp() }
+    }
+
     // Custom native canvas drawing allows incredible outline details in Jetpack Compose
     Canvas(
         modifier = Modifier
             .height((fontSize * 1.6f).dp)
-            .width((text.length * fontSize * 0.62f).coerceAtLeast(fontSize * 0.3f).dp)
+            .width(textWidthDp)
     ) {
         val paint = android.graphics.Paint().apply {
             isAntiAlias = true
@@ -2462,7 +2478,7 @@ fun TextWithStrokeAndShadow(
 
             // Save canvas details to crop
             drawContext.canvas.nativeCanvas.save()
-            drawContext.canvas.nativeCanvas.clipRect(0f, 0f, clipWidth, paint.textSize + 20f)
+            drawContext.canvas.nativeCanvas.clipRect(0f, 0f, clipWidth, size.height)
 
             // Re-draw stroke under the crop for pristine rendering
             if (strokeWidthPx > 0f) {

@@ -758,25 +758,8 @@ class KaraokeViewModel(application: Application) : AndroidViewModel(application)
             val origLine = origLines.getOrNull(lineOrder)
 
             if (origLine != null) {
-                val origWords = origLine.trim().split("\\s+".toRegex()).filter { it.isNotBlank() }
-                if (origWords.size == sylsInLine.size) {
-                    sylsInLine.forEachIndexed { sIdx, syl ->
-                        updatedList.add(syl.copy(text = origWords[sIdx]))
-                    }
-                } else {
-                    val origChars = origLine.replace("\\s+".toRegex(), "").map { it.toString() }
-                    if (origChars.size == sylsInLine.size) {
-                        sylsInLine.forEachIndexed { sIdx, syl ->
-                            updatedList.add(syl.copy(text = origChars[sIdx], joinWithNext = true))
-                        }
-                    } else {
-                        val step = (origWords.size.toFloat() / sylsInLine.size.toFloat())
-                        sylsInLine.forEachIndexed { sIdx, syl ->
-                            val targetWordIdx = (sIdx * step).toInt().coerceIn(0, origWords.size - 1)
-                            updatedList.add(syl.copy(text = origWords[targetWordIdx]))
-                        }
-                    }
-                }
+                val mapped = RomajiConverter.mapOriginalTextToLineSyllables(sylsInLine, origLine)
+                updatedList.addAll(mapped)
             } else {
                 updatedList.addAll(sylsInLine)
             }

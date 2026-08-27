@@ -36,7 +36,7 @@ object RomajiConverter {
         "wa" to "わ", "wo" to "を",
         "ga" to "が", "gi" to "ぎ", "gu" to "ぐ", "ge" to "げ", "go" to "ご",
         "za" to "ざ", "zi" to "じ", "zu" to "ず", "ze" to "ぜ", "zo" to "ぞ",
-        "da" to "だ", "di" to "ぢ", "du" to "づ", "de" to "де", "do" to "ど",
+        "da" to "だ", "di" to "ぢ", "du" to "づ", "de" to "で", "do" to "ど",
         "ba" to "ば", "bi" to "び", "bu" to "ぶ", "be" to "べ", "bo" to "ぼ",
         "pa" to "ぱ", "pi" to "ぴ", "pu" to "ぷ", "pe" to "ぺ", "po" to "ぽ",
         "nn" to "ん",
@@ -562,5 +562,145 @@ object RomajiConverter {
         }
 
         return sb.toString()
+    }
+
+    /**
+     * Maps original Japanese lyrics (Kanji / Kana / Words) to synchronized syllables,
+     * preserving word boundaries and avoiding text clumping / overlapping characters.
+     */
+    fun mapOriginalTextToLineSyllables(
+        sylsInLine: List<com.example.data.TimedSyllable>,
+        origLine: String
+    ): List<com.example.data.TimedSyllable> {
+        if (sylsInLine.isEmpty()) return sylsInLine
+        if (origLine.isBlank()) return sylsInLine
+
+        val trimmedLine = origLine.trim()
+
+        // 1. Group syllables into words by detecting end-of-word (joinWithNext == false)
+        val wordGroups = mutableListOf<MutableList<com.example.data.TimedSyllable>>()
+        var currentGroup = mutableListOf<com.example.data.TimedSyllable>()
+        for (syl in sylsInLine) {
+            currentGroup.add(syl)
+            if (!syl.joinWithNext) {
+                wordGroups.add(currentGroup)
+                currentGroup = mutableListOf()
+            }
+        }
+        if (currentGroup.isNotEmpty()) {
+            wordGroups.add(currentGroup)
+        }
+
+        // 2. Tokenize original text into words
+        val origTokens = if (trimmedLine.contains(" ")) {
+            trimmedLine.split("\\s+".toRegex()).filter { it.isNotBlank() }
+        } else {
+            segmentJapaneseLine(trimmedLine, wordGroups.size)
+        }
+
+        val result = mutableListOf<com.example.data.TimedSyllable>()
+
+        // 3. Map tokens to syllable groups
+        for (gIdx in wordGroups.indices) {
+            val group = wordGroups[gIdx]
+            val token = origTokens.getOrNull(gIdx)
+
+            if (token == null) {
+                // Keep original syllable texts converted to Hiragana
+                group.forEach { s ->
+                    result.add(s.copy(text = toHiragana(s.text)))
+                }
+                continue
+            }
+
+            if (group.size == 1) {
+                // 1 syllable -> full token
+                result.add(group[0].copy(text = token, joinWithNext = false))
+            } else if (token.length == group.size) {
+                // Exact 1:1 char to syllable match
+                group.forEachIndexed { idx, syl ->
+                    result.add(
+                        syl.copy(
+                            text = token[idx].toString(),
+                            joinWithNext = idx < group.size - 1
+                        )
+                    )
+                }
+            } else if (token.length < group.size) {
+                // E.g. token is "心" (length 1) for 3 syllables (ko-ko-ro)
+                // Put character on first syllable, empty text on rest, preserve timing sweep!
+                group.forEachIndexed { idx, syl ->
+                    if (idx == 0) {
+                        result.add(syl.copy(text = token, joinWithNext = true))
+                    } else {
+                        result.add(syl.copy(text = "", joinWithNext = idx < group.size - 1))
+                    }
+                }
+            } else {
+                // token length > group size (e.g. "また、" 3 chars for 2 syllables)
+                val charsPerSyl = (token.length / group.size).coerceAtLeast(1)
+                var charIdx = 0
+                group.forEachIndexed { idx, syl ->
+                    val isLast = idx == group.size - 1
+                    val chunk = if (isLast) {
+                        token.substring(charIdx)
+                    } else {
+                        val end = (charIdx + charsPerSyl).coerceAtMost(token.length)
+                        token.substring(charIdx, end)
+                    }
+                    charIdx += chunk.length
+                    result.add(syl.copy(text = chunk, joinWithNext = !isLast))
+                }
+            }
+        }
+
+        return result
+    }
+
+    private fun segmentJapaneseLine(line: String, targetWordCount: Int): List<String> {
+        if (targetWordCount <= 1 || line.isEmpty()) return listOf(line)
+
+        val tokens = mutableListOf<String>()
+        var i = 0
+        val len = line.length
+
+        while (i < len && tokens.size < targetWordCount - 1) {
+            val ch = line[i]
+            // Check punctuation
+            if (ch == '、' || ch == '。' || ch == '！' || ch == '？' || ch == ',' || ch == '!') {
+                if (tokens.isNotEmpty()) {
+                    tokens[tokens.size - 1] = tokens.last() + ch
+                } else {
+                    tokens.add(ch.toString())
+                }
+                i++
+                continue
+            }
+
+            // Check dictionary matches
+            var matchedKanji: String? = null
+            for (subLen in (len - i).coerceAtMost(6) downTo 1) {
+                val sub = line.substring(i, i + subLen)
+                if (KANJI_DICTIONARY.containsKey(sub)) {
+                    matchedKanji = sub
+                    break
+                }
+            }
+
+            if (matchedKanji != null) {
+                tokens.add(matchedKanji)
+                i += matchedKanji.length
+            } else {
+                // If kana or other character
+                tokens.add(ch.toString())
+                i++
+            }
+        }
+
+        if (i < len) {
+            tokens.add(line.substring(i))
+        }
+
+        return tokens
     }
 }
