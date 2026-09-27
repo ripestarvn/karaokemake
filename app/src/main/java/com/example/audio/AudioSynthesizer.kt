@@ -181,7 +181,8 @@ class AudioSynthesizer {
         playbackSpeed = speed
         isPlaying = true
 
-        if (audioFilePath != null && java.io.File(audioFilePath).exists()) {
+        val isMidiFile = audioFilePath != null && (audioFilePath.endsWith(".mid", true) || audioFilePath.endsWith(".kar", true))
+        if (audioFilePath != null && !isMidiFile && java.io.File(audioFilePath).exists()) {
             try {
                 val mp = MediaPlayer().apply {
                     setDataSource(audioFilePath)

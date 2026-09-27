@@ -295,8 +295,19 @@ class KaraokeViewModel(application: Application) : AndroidViewModel(application)
 
                     val newDuration = if (result.durationMs > 10000L) result.durationMs else currentProject.audioDurationMs
 
+                    val isExistingRealAudio = currentProject.audioFileName.isNotBlank() &&
+                            !currentProject.audioFileName.endsWith(".mid", true) &&
+                            !currentProject.audioFileName.endsWith(".kar", true) &&
+                            File(currentProject.audioFileName).exists()
+
+                    val targetAudioFileName = if (isExistingRealAudio) {
+                        currentProject.audioFileName
+                    } else {
+                        destFile.absolutePath
+                    }
+
                     val updatedProject = currentProject.copy(
-                        audioFileName = destFile.absolutePath,
+                        audioFileName = targetAudioFileName,
                         lyricsText = newLyricsText,
                         timedSyllablesJson = newSyllablesJson,
                         audioDurationMs = newDuration,
@@ -443,6 +454,18 @@ class KaraokeViewModel(application: Application) : AndroidViewModel(application)
                 val matchedPreset = PresetSongs.SONGS.firstOrNull { it.title.equals(project.title, ignoreCase = true) }
                 if (matchedPreset != null) {
                     _midiNotes.value = matchedPreset.notes
+                } else if (project.audioFileName.endsWith(".mid", true) || project.audioFileName.endsWith(".kar", true)) {
+                    val midiFile = File(project.audioFileName)
+                    if (midiFile.exists()) {
+                        try {
+                            val parseResult = midiFile.inputStream().use { MidiParser.parseMidiOrKar(it) }
+                            _midiNotes.value = parseResult.notes
+                        } catch (e: Exception) {
+                            _midiNotes.value = emptyList()
+                        }
+                    } else {
+                        _midiNotes.value = emptyList()
+                    }
                 } else {
                     _midiNotes.value = emptyList()
                 }
@@ -584,7 +607,8 @@ class KaraokeViewModel(application: Application) : AndroidViewModel(application)
         val duration = _activeProject.value?.audioDurationMs ?: 180000L
 
         val audioPath = _activeProject.value?.audioFileName
-        val hasCustomAudio = audioPath != null && File(audioPath).exists()
+        val isMidi = audioPath != null && (audioPath.endsWith(".mid", true) || audioPath.endsWith(".kar", true))
+        val hasCustomAudio = audioPath != null && !isMidi && File(audioPath).exists()
         synthesizer.start(_midiNotes.value, pos, speed, if (hasCustomAudio) audioPath else null)
 
         playbackJob = viewModelScope.launch(Dispatchers.Main) {
@@ -1028,12 +1052,13 @@ class KaraokeViewModel(application: Application) : AndroidViewModel(application)
 
         // Extract background audio track if available
         val audioPath = _activeProject.value?.audioFileName
+        val isMidi = audioPath != null && (audioPath.endsWith(".mid", true) || audioPath.endsWith(".kar", true))
         val audioExtractor = MediaExtractor()
         var hasAudio = false
         var audioTrackIndexInFile = -1
         var audioFormat: MediaFormat? = null
 
-        if (audioPath != null && File(audioPath).exists()) {
+        if (audioPath != null && !isMidi && File(audioPath).exists()) {
             try {
                 audioExtractor.setDataSource(audioPath)
                 for (i in 0 until audioExtractor.trackCount) {

@@ -281,6 +281,14 @@ object MidiParser {
                             pos += 2
 
                             if (velocity > 0) {
+                                // Handle retrigger: if a note on this pitch & channel was already active, close it first
+                                val prevStartTick = activeNotes[channel].remove(pitch)
+                                if (prevStartTick != null) {
+                                    val startMs = tickToMs(prevStartTick)
+                                    val endMs = tickToMs(currentTick)
+                                    val dur = (endMs - startMs).coerceAtLeast(50L)
+                                    notes.add(MidiNote(pitch, startMs, dur, channel))
+                                }
                                 activeNotes[channel][pitch] = currentTick
                             } else {
                                 // Velocity 0 = Note Off
@@ -311,6 +319,17 @@ object MidiParser {
                     0xC0, 0xD0 -> pos += 1
                 }
             }
+        }
+
+        // Close any remaining active notes that were not closed with Note Off before end of track
+        for (channel in 0 until 16) {
+            for ((pitch, startTick) in activeNotes[channel]) {
+                val startMs = tickToMs(startTick)
+                val endMs = tickToMs(currentTick)
+                val dur = (endMs - startMs).coerceAtLeast(50L)
+                notes.add(MidiNote(pitch, startMs, dur, channel))
+            }
+            activeNotes[channel].clear()
         }
     }
 
