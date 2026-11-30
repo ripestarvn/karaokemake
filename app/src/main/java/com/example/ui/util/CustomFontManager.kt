@@ -72,7 +72,7 @@ object CustomFontManager {
                 if (nameIndex >= 0 && cursor.moveToFirst()) {
                     val name = cursor.getString(nameIndex)
                     if (!name.isNullOrBlank()) {
-                        fileName = name
+                        fileName = File(name).name
                     }
                 }
             }

@@ -28,7 +28,9 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
@@ -47,6 +49,7 @@ import com.example.data.TimedSyllable
 import com.example.ui.util.AppLogger
 import com.example.ui.util.CustomFontManager
 import com.example.ui.util.RomajiConverter
+import com.example.ui.util.SubtitleTimelineHelper
 import com.example.ui.settings.AppSettings
 import com.example.ui.util.Localization
 import com.example.viewmodel.KaraokeViewModel
@@ -156,6 +159,11 @@ fun EditorScreen(
     var showApplyOriginalDialog by remember { mutableStateOf(false) }
     var originalLyricsInput by remember { mutableStateOf("") }
 
+    // Manual SoundFont dialog & scanning state
+    var showManualSf2Dialog by remember { mutableStateOf(false) }
+    var manualSf2PathInput by remember { mutableStateOf("") }
+    var scannedSf2Files by remember { mutableStateOf<List<File>>(emptyList()) }
+
     // Core layout is Landscape row splits
     Row(
         modifier = Modifier
@@ -236,7 +244,10 @@ fun EditorScreen(
                     enableSignals = viewModel.customEnableSignals.collectAsState().value,
                     signalDotsCount = viewModel.customSignalDotsCount.collectAsState().value,
                     signalColor = Color(viewModel.customSignalColor.collectAsState().value),
-                    signalDurationMs = viewModel.customSignalDurationMs.collectAsState().value
+                    signalDurationMs = viewModel.customSignalDurationMs.collectAsState().value,
+                    enableFadeEffect = viewModel.customEnableFade.collectAsState().value,
+                    fadeInMs = viewModel.customFadeInMs.collectAsState().value,
+                    fadeOutMs = viewModel.customFadeOutMs.collectAsState().value
                 )
 
                 // Floating project details & Back Button
@@ -1048,6 +1059,24 @@ fun EditorScreen(
                                         Text("NHẬP SOUNDFONT MỚI (.sf2)", fontSize = 11.sp, fontWeight = FontWeight.Bold)
                                     }
                                 }
+
+                                Spacer(modifier = Modifier.height(4.dp))
+                                OutlinedButton(
+                                    onClick = {
+                                        scannedSf2Files = viewModel.scanDeviceForSoundFonts()
+                                        showManualSf2Dialog = true
+                                    },
+                                    colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFFD0BCFF)),
+                                    border = BorderStroke(1.dp, Color(0xFFD0BCFF)),
+                                    shape = RoundedCornerShape(8.dp),
+                                    modifier = Modifier.fillMaxWidth().height(36.dp)
+                                ) {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Icon(Icons.Default.Search, contentDescription = "Quét máy / Nhập đường dẫn", modifier = Modifier.size(14.dp))
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Text("DỰ PHÒNG: QUÉT MÁY / ĐƯỜNG DẪN SF2", fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                                    }
+                                }
                             }
 
                             item {
@@ -1302,6 +1331,73 @@ fun EditorScreen(
                                         ) { Text("+100ms", fontSize = 8.sp) }
                                     }
                                 }
+
+                                Spacer(modifier = Modifier.height(8.dp))
+                                HorizontalDivider(color = Color.LightGray.copy(alpha = 0.15f))
+                                Spacer(modifier = Modifier.height(8.dp))
+
+                                val enableFade = viewModel.customEnableFade.collectAsState().value
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        Localization.get("fade_effect_title", currentLang),
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = Color(0xFFD0BCFF)
+                                    )
+                                    Switch(
+                                        checked = enableFade,
+                                        onCheckedChange = {
+                                            viewModel.customEnableFade.value = it
+                                            scope.launch { viewModel.saveActiveProject() }
+                                        },
+                                        modifier = Modifier.testTag("fade_effect_switch")
+                                    )
+                                }
+
+                                if (enableFade) {
+                                    val fadeIn = viewModel.customFadeInMs.collectAsState().value
+                                    Text(
+                                        "${Localization.get("fade_in_ms", currentLang)}: $fadeIn ms",
+                                        fontSize = 10.sp,
+                                        color = Color.White
+                                    )
+                                    Slider(
+                                        value = fadeIn.toFloat(),
+                                        onValueChange = {
+                                            viewModel.customFadeInMs.value = it.toLong()
+                                            scope.launch { viewModel.saveActiveProject() }
+                                        },
+                                        valueRange = 0f..2000f,
+                                        colors = SliderDefaults.colors(thumbColor = Color(0xFFD0BCFF), activeTrackColor = Color(0xFFD0BCFF))
+                                    )
+
+                                    val fadeOut = viewModel.customFadeOutMs.collectAsState().value
+                                    Text(
+                                        "${Localization.get("fade_out_ms", currentLang)}: $fadeOut ms",
+                                        fontSize = 10.sp,
+                                        color = Color.White
+                                    )
+                                    Slider(
+                                        value = fadeOut.toFloat(),
+                                        onValueChange = {
+                                            viewModel.customFadeOutMs.value = it.toLong()
+                                            scope.launch { viewModel.saveActiveProject() }
+                                        },
+                                        valueRange = 0f..3000f,
+                                        colors = SliderDefaults.colors(thumbColor = Color(0xFFD0BCFF), activeTrackColor = Color(0xFFD0BCFF))
+                                    )
+                                }
+
+                                Spacer(modifier = Modifier.height(4.dp))
+                                Text(
+                                    text = "• ${Localization.get("long_gap_row1_hint", currentLang)}",
+                                    fontSize = 9.5.sp,
+                                    color = Color(0xFF90CAF9)
+                                )
                             }
                         }
                     }
@@ -2047,6 +2143,117 @@ fun EditorScreen(
         }
     }
 
+    // --- DIALOG: Manual SoundFont Path or Device Scanned SF2 Dialog ---
+    if (showManualSf2Dialog) {
+        Dialog(onDismissRequest = { showManualSf2Dialog = false }) {
+            Card(
+                colors = CardDefaults.cardColors(containerColor = Color(0xFF1E1E1E)),
+                border = BorderStroke(1.dp, Color(0xFFD0BCFF)),
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier.fillMaxWidth(0.9f).fillMaxHeight(0.85f).padding(12.dp)
+            ) {
+                Column(
+                    modifier = Modifier.padding(16.dp).verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("QUÉT & NHẬP SOUNDFONT THỦ CÔNG", fontWeight = FontWeight.Bold, color = Color(0xFFD0BCFF), fontSize = 13.sp)
+                        IconButton(onClick = { showManualSf2Dialog = false }, modifier = Modifier.size(24.dp)) {
+                            Icon(Icons.Default.Close, contentDescription = "Close", tint = Color.LightGray)
+                        }
+                    }
+
+                    Text(
+                        "Dành cho trường hợp trình chọn file hệ thống của máy ẩn tệp đuôi .sf2. Bạn có thể dán đường dẫn trực tiếp hoặc chọn từ danh sách file .sf2 quét được trên máy.",
+                        color = Color.LightGray,
+                        fontSize = 10.sp
+                    )
+
+                    Divider(color = Color.DarkGray)
+
+                    Text("1. Nhập đường dẫn file trực tiếp:", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    OutlinedTextField(
+                        value = manualSf2PathInput,
+                        onValueChange = { manualSf2PathInput = it },
+                        placeholder = { Text("/storage/emulated/0/Download/FluidR3_GM.sf2", color = Color.Gray, fontSize = 10.sp) },
+                        textStyle = TextStyle(color = Color.White, fontSize = 11.sp),
+                        modifier = Modifier.fillMaxWidth(),
+                        colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = Color(0xFFD0BCFF))
+                    )
+
+                    Button(
+                        onClick = {
+                            val path = manualSf2PathInput.trim()
+                            if (path.isEmpty()) {
+                                Toast.makeText(context, "Vui lòng nhập đường dẫn file .sf2!", Toast.LENGTH_SHORT).show()
+                            } else {
+                                val file = File(path)
+                                viewModel.importCustomSoundFontFromFile(file)
+                                showManualSf2Dialog = false
+                            }
+                        },
+                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF34C759)),
+                        modifier = Modifier.fillMaxWidth().height(36.dp)
+                    ) {
+                        Text("Nạp File SoundFont từ đường dẫn", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                    }
+
+                    Divider(color = Color.DarkGray)
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("2. Tệp .sf2 phát hiện trên bộ nhớ:", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                        TextButton(onClick = {
+                            scannedSf2Files = viewModel.scanDeviceForSoundFonts()
+                        }) {
+                            Text("Quét lại", fontSize = 10.sp, color = Color(0xFFD0BCFF))
+                        }
+                    }
+
+                    if (scannedSf2Files.isEmpty()) {
+                        Text(
+                            "Không tìm thấy file .sf2 nào trong các thư mục Documents/Downloads/Music. Bạn hãy chép file vào thư mục Download của máy rồi nhấn Quét lại hoặc dán đường dẫn ở mục 1.",
+                            color = Color.Gray,
+                            fontSize = 10.sp
+                        )
+                    } else {
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            scannedSf2Files.forEach { f ->
+                                Card(
+                                    modifier = Modifier.fillMaxWidth().clickable {
+                                        viewModel.importCustomSoundFontFromFile(f)
+                                        showManualSf2Dialog = false
+                                    },
+                                    colors = CardDefaults.cardColors(containerColor = Color(0xFF2C2C2E)),
+                                    border = BorderStroke(1.dp, Color.Gray.copy(alpha = 0.5f))
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(8.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween
+                                    ) {
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(f.name, color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                            Text(f.parent ?: "", color = Color.Gray, fontSize = 9.sp, maxLines = 1)
+                                        }
+                                        Icon(Icons.Default.PlayArrow, contentDescription = "Chọn", tint = Color(0xFF34C759), modifier = Modifier.size(18.dp))
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     // --- DIALOG: Replace Romaji with Original Script (Kanji/Kana/Hiragana/Katakana) ---
     if (showApplyOriginalDialog) {
         Dialog(onDismissRequest = { showApplyOriginalDialog = false }) {
@@ -2242,15 +2449,37 @@ fun KaraokeSubtitlesDisplay(
     enableSignals: Boolean = true,
     signalDotsCount: Int = 4,
     signalColor: Color = Color.Blue,
-    signalDurationMs: Long = 4000L
+    signalDurationMs: Long = 4000L,
+    enableFadeEffect: Boolean = true,
+    fadeInMs: Long = 500L,
+    fadeOutMs: Long = 1000L
 ) {
     val effectiveTimeMs = currentTimeMs + globalOffsetMs
+    val effectiveRow1Align = if (layoutMode == "Centered") "Center" else row1Align
+    val effectiveRow2Align = if (layoutMode == "Centered") "Center" else row2Align
 
     fun alignToAlignment(alignStr: String): Alignment = when (alignStr.uppercase()) {
         "CENTER" -> Alignment.Center
         "RIGHT" -> Alignment.CenterEnd
         else -> Alignment.CenterStart
     }
+
+    val lineSchedules = remember(syncedSyllables, layoutMode, stepInMs, stepOutMs) {
+        SubtitleTimelineHelper.buildLineSchedules(
+            syncedSyllables = syncedSyllables,
+            layoutMode = layoutMode,
+            stepInMs = stepInMs,
+            stepOutMs = stepOutMs
+        )
+    }
+
+    val displayRows = SubtitleTimelineHelper.resolveDisplayRows(
+        schedules = lineSchedules,
+        effectiveTimeMs = effectiveTimeMs,
+        enableFadeEffect = enableFadeEffect,
+        fadeInMs = fadeInMs,
+        fadeOutMs = fadeOutMs
+    )
 
     Box(
         modifier = Modifier
@@ -2263,10 +2492,7 @@ fun KaraokeSubtitlesDisplay(
             verticalArrangement = Arrangement.spacedBy(8.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            val linesMap = syncedSyllables.groupBy { it.lineIndex }
-            val allLineIndexes = linesMap.keys.sorted()
-
-            if (allLineIndexes.isEmpty()) {
+            if (lineSchedules.isEmpty()) {
                 Text(
                     text = "[ Karaoke Subtitles Overlay ]",
                     color = Color.White.copy(alpha = 0.5f),
@@ -2275,101 +2501,90 @@ fun KaraokeSubtitlesDisplay(
                     textAlign = TextAlign.Center
                 )
             } else {
-                val currentLineIdx = allLineIndexes.firstOrNull { idx ->
-                    val syls = linesMap[idx] ?: emptyList()
-                    val lineStart = syls.minOfOrNull { it.startTimeMs } ?: 0L
-                    val lineEnd = syls.maxOfOrNull { it.endTimeMs } ?: 0L
-                    effectiveTimeMs >= lineStart && effectiveTimeMs <= lineEnd
-                } ?: allLineIndexes.firstOrNull { idx ->
-                    val syls = linesMap[idx] ?: emptyList()
-                    val lineStart = syls.minOfOrNull { it.startTimeMs } ?: 0L
-                    effectiveTimeMs < lineStart
-                } ?: allLineIndexes.lastOrNull() ?: 0
-
-                val evenLineIdx = if (currentLineIdx % 2 == 0) currentLineIdx else (currentLineIdx + 1)
-                val oddLineIdx = if (currentLineIdx % 2 == 0) (currentLineIdx + 1) else currentLineIdx
-
-                val evenSyllables = linesMap[evenLineIdx]?.sortedBy { it.syllableIndex }
-                val oddSyllables = linesMap[oddLineIdx]?.sortedBy { it.syllableIndex }
-
-                // Row 1 (Top / Even line)
+                // Row 1 (Top / Reset line after >= 10s pause)
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
                         .offset(y = row1OffsetY.dp)
                         .heightIn(min = (fontSize * 1.5f).dp)
                         .padding(horizontal = 24.dp),
-                    contentAlignment = alignToAlignment(row1Align)
+                    contentAlignment = alignToAlignment(effectiveRow1Align)
                 ) {
-                    if (evenSyllables != null) {
-                        val firstStart = evenSyllables.firstOrNull()?.startTimeMs ?: 0L
-                        val lastEnd = evenSyllables.lastOrNull()?.endTimeMs ?: 0L
-                        if (effectiveTimeMs >= (firstStart - stepInMs) && effectiveTimeMs <= (lastEnd + stepOutMs)) {
-                            Column(horizontalAlignment = if (row1Align.equals("Center", true)) Alignment.CenterHorizontally else Alignment.Start) {
-                                if (enableSignals) {
-                                    CountdownSignalDotsRow(
-                                        currentTimeMs = effectiveTimeMs,
-                                        firstStartMs = firstStart,
-                                        durationMs = signalDurationMs,
-                                        dotsCount = signalDotsCount,
-                                        signalColor = signalColor
-                                    )
-                                }
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    evenSyllables.forEach { syl ->
-                                        val activePercent = when {
-                                            effectiveTimeMs < syl.startTimeMs -> 0f
-                                            effectiveTimeMs > syl.endTimeMs -> 1f
-                                            else -> {
-                                                val total = (syl.endTimeMs - syl.startTimeMs).toFloat()
-                                                if (total > 0) (effectiveTimeMs - syl.startTimeMs) / total else 1f
-                                            }
+                    displayRows.row1?.let { row1 ->
+                        Column(
+                            modifier = Modifier.graphicsLayer {
+                                alpha = row1.alpha
+                                compositingStrategy = CompositingStrategy.Offscreen
+                            },
+                            horizontalAlignment = if (effectiveRow1Align.equals("Center", true)) Alignment.CenterHorizontally else Alignment.Start
+                        ) {
+                            if (enableSignals) {
+                                CountdownSignalDotsRow(
+                                    currentTimeMs = effectiveTimeMs,
+                                    firstStartMs = row1.firstStartMs,
+                                    durationMs = signalDurationMs,
+                                    dotsCount = signalDotsCount,
+                                    signalColor = signalColor
+                                )
+                            }
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                row1.syllables.forEach { syl ->
+                                    val activePercent = when {
+                                        effectiveTimeMs < syl.startTimeMs -> 0f
+                                        effectiveTimeMs > syl.endTimeMs -> 1f
+                                        else -> {
+                                            val total = (syl.endTimeMs - syl.startTimeMs).toFloat()
+                                            if (total > 0) (effectiveTimeMs - syl.startTimeMs) / total else 1f
                                         }
-
-                                        TextWithStrokeAndShadow(
-                                            text = syl.text + if (syl.joinWithNext) "" else " ",
-                                            activePercent = activePercent,
-                                            fontSize = fontSize,
-                                            fontName = fontName,
-                                            colorIdle = textColorIdle,
-                                            colorActive = textColorActive,
-                                            strokeColor = strokeColor,
-                                            strokeWidthPx = strokeWidth,
-                                            shadowColor = shadowColor,
-                                            shadowRadiusPx = shadowRadius
-                                        )
                                     }
+
+                                    TextWithStrokeAndShadow(
+                                        text = syl.text + if (syl.joinWithNext) "" else " ",
+                                        activePercent = activePercent,
+                                        fontSize = fontSize,
+                                        fontName = fontName,
+                                        colorIdle = textColorIdle,
+                                        colorActive = textColorActive,
+                                        strokeColor = strokeColor,
+                                        strokeWidthPx = strokeWidth,
+                                        shadowColor = shadowColor,
+                                        shadowRadiusPx = shadowRadius
+                                    )
                                 }
                             }
                         }
                     }
                 }
 
-                // Row 2 (Bottom / Odd line)
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .offset(y = row2OffsetY.dp)
-                        .heightIn(min = (fontSize * 1.5f).dp)
-                        .padding(horizontal = 24.dp),
-                    contentAlignment = alignToAlignment(row2Align)
-                ) {
-                    if (oddSyllables != null && layoutMode != "One Row") {
-                        val firstStart = oddSyllables.firstOrNull()?.startTimeMs ?: 0L
-                        val lastEnd = oddSyllables.lastOrNull()?.endTimeMs ?: 0L
-                        if (effectiveTimeMs >= (firstStart - stepInMs) && effectiveTimeMs <= (lastEnd + stepOutMs)) {
-                            Column(horizontalAlignment = if (row2Align.equals("Center", true)) Alignment.CenterHorizontally else Alignment.End) {
+                // Row 2 (Bottom line)
+                if (layoutMode != "One Row") {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .offset(y = row2OffsetY.dp)
+                            .heightIn(min = (fontSize * 1.5f).dp)
+                            .padding(horizontal = 24.dp),
+                        contentAlignment = alignToAlignment(effectiveRow2Align)
+                    ) {
+                        displayRows.row2?.let { row2 ->
+                            Column(
+                                modifier = Modifier.graphicsLayer {
+                                    alpha = row2.alpha
+                                    compositingStrategy = CompositingStrategy.Offscreen
+                                },
+                                horizontalAlignment = if (effectiveRow2Align.equals("Center", true)) Alignment.CenterHorizontally else Alignment.End
+                            ) {
                                 if (enableSignals) {
                                     CountdownSignalDotsRow(
                                         currentTimeMs = effectiveTimeMs,
-                                        firstStartMs = firstStart,
+                                        firstStartMs = row2.firstStartMs,
                                         durationMs = signalDurationMs,
                                         dotsCount = signalDotsCount,
                                         signalColor = signalColor
                                     )
                                 }
                                 Row(verticalAlignment = Alignment.CenterVertically) {
-                                    oddSyllables.forEach { syl ->
+                                    row2.syllables.forEach { syl ->
                                         val activePercent = when {
                                             effectiveTimeMs < syl.startTimeMs -> 0f
                                             effectiveTimeMs > syl.endTimeMs -> 1f

@@ -72,7 +72,7 @@ fun SettingsDialog(
                         val nameIndex = it.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME)
                         if (nameIndex != -1) {
                             val name = it.getString(nameIndex)
-                            if (!name.isNullOrEmpty()) fileName = name
+                            if (!name.isNullOrEmpty()) fileName = File(name).name
                         }
                     }
                 }
@@ -84,7 +84,20 @@ fun SettingsDialog(
                         input.copyTo(output)
                     }
                 }
-                appSettings.setDefaultSoundfont(destFile.absolutePath)
+                val header = ByteArray(12)
+                val readBytes = destFile.inputStream().use { it.read(header) }
+                val isValid = readBytes >= 12 &&
+                    header[0] == 'R'.code.toByte() && header[1] == 'I'.code.toByte() &&
+                    header[2] == 'F'.code.toByte() && header[3] == 'F'.code.toByte() &&
+                    header[8] == 's'.code.toByte() && header[9] == 'f'.code.toByte() &&
+                    header[10] == 'b'.code.toByte() && header[11] == 'k'.code.toByte()
+                if (!isValid) {
+                    destFile.delete()
+                    Toast.makeText(context, "Tệp không phải định dạng SoundFont (.sf2) hợp lệ!", Toast.LENGTH_SHORT).show()
+                } else {
+                    appSettings.setDefaultSoundfont(destFile.absolutePath)
+                    Toast.makeText(context, "Đã lưu SoundFont mặc định: ${destFile.name}", Toast.LENGTH_SHORT).show()
+                }
             } catch (e: Exception) {
                 e.printStackTrace()
             }

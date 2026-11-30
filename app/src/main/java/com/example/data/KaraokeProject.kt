@@ -38,7 +38,10 @@ data class KaraokeProject(
     val enableSignals: Boolean = true, // Countdown signal dots before line
     val signalDotsCount: Int = 4, // Number of countdown dots
     val signalColor: Long = 4278190335L, // Blue (0xFF0000FF)
-    val signalDurationMs: Long = 4000L // Countdown duration (4000ms)
+    val signalDurationMs: Long = 4000L, // Countdown duration (4000ms)
+    val enableFadeEffect: Boolean = true, // Smooth fade-in and fade-out of lyrics text
+    val fadeInMs: Long = 500L, // Fade-in duration (msec)
+    val fadeOutMs: Long = 1000L // Fade-out duration after highlighting (msec)
 )
 
 data class TimedSyllable(
