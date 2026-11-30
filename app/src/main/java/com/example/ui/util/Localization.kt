@@ -124,6 +124,10 @@ object Localization {
         "signal_dots" to "Số chấm đếm nhịp",
         "signal_color" to "Màu chấm đếm nhịp",
         "signal_duration" to "Thời gian báo trước",
+        "fade_effect_title" to "Hiệu ứng mờ hiện / mờ ẩn chữ",
+        "fade_in_ms" to "Mờ hiện (Fade In)",
+        "fade_out_ms" to "Mờ ẩn sau bôi chữ (Fade Out)",
+        "long_gap_row1_hint" to "Tự động đưa câu tiếp theo lên Hàng 1 nếu khoảng nghỉ ≥ 10 giây",
 
         // Style Tab
         "style_font_title" to "FONT CHỮ VÀ KÍCH THƯỚC",
@@ -308,6 +312,10 @@ object Localization {
         "signal_dots" to "Countdown Dots",
         "signal_color" to "Signal Color",
         "signal_duration" to "Lead-in Duration",
+        "fade_effect_title" to "Text Fade In / Fade Out Effect",
+        "fade_in_ms" to "Fade In Duration",
+        "fade_out_ms" to "Fade Out After Sweep",
+        "long_gap_row1_hint" to "Auto-places the next line on Row 1 after a ≥ 10s pause",
 
         // Style Tab
         "style_font_title" to "TYPOGRAPHY & SIZE",

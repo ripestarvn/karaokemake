@@ -22,6 +22,7 @@ import com.example.data.*
 import com.example.ui.util.AppLogger
 import com.example.ui.util.CustomFontManager
 import com.example.ui.util.RomajiConverter
+import com.example.ui.util.SubtitleTimelineHelper
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -98,6 +99,9 @@ class KaraokeViewModel(application: Application) : AndroidViewModel(application)
     val customSignalDotsCount = MutableStateFlow(4)
     val customSignalColor = MutableStateFlow(0xFF0000FF)
     val customSignalDurationMs = MutableStateFlow(4000L)
+    val customEnableFade = MutableStateFlow(true)
+    val customFadeInMs = MutableStateFlow(500L)
+    val customFadeOutMs = MutableStateFlow(1000L)
 
     // Notification channel for UI feedback
     val userNotification = MutableSharedFlow<String>()
@@ -126,18 +130,37 @@ class KaraokeViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
+    fun isValidSf2(file: File): Boolean {
+        if (!file.exists() || file.length() < 12) return false
+        return try {
+            val header = ByteArray(12)
+            val readBytes = file.inputStream().use { it.read(header) }
+            if (readBytes < 12) return false
+            header[0] == 'R'.code.toByte() && header[1] == 'I'.code.toByte() &&
+            header[2] == 'F'.code.toByte() && header[3] == 'F'.code.toByte() &&
+            header[8] == 's'.code.toByte() && header[9] == 'f'.code.toByte() &&
+            header[10] == 'b'.code.toByte() && header[11] == 'k'.code.toByte()
+        } catch (e: Exception) {
+            false
+        }
+    }
+
     private fun loadUploadedSoundfonts() {
         val storageDir = getApplication<Application>().getExternalFilesDir(Environment.DIRECTORY_DOCUMENTS) ?: return
         val sf2Files = storageDir.listFiles { _, name -> name.endsWith(".sf2", ignoreCase = true) }
         if (sf2Files != null) {
-            importedSoundfontPaths.addAll(sf2Files)
+            for (f in sf2Files) {
+                if (isValidSf2(f) && !importedSoundfontPaths.contains(f)) {
+                    importedSoundfontPaths.add(f)
+                }
+            }
         }
     }
 
     fun importCustomFont(file: File) {
         val destDir = getApplication<Application>().getExternalFilesDir(Environment.DIRECTORY_DOCUMENTS) ?: return
         if (!destDir.exists()) destDir.mkdirs()
-        val destFile = File(destDir, file.name)
+        val destFile = File(destDir, File(file.name).name)
         try {
             file.copyTo(destFile, overwrite = true)
             if (!importedFontPaths.contains(destFile)) {
@@ -159,7 +182,7 @@ class KaraokeViewModel(application: Application) : AndroidViewModel(application)
                 if (nameIndex != -1) {
                     val displayName = it.getString(nameIndex)
                     if (!displayName.isNullOrEmpty()) {
-                        fileName = displayName
+                        fileName = File(displayName).name
                     }
                 }
             }
@@ -174,6 +197,15 @@ class KaraokeViewModel(application: Application) : AndroidViewModel(application)
                 FileOutputStream(destFile).use { output ->
                     input.copyTo(output)
                 }
+            }
+
+            // Format validation check (Magic bytes RIFF + sfbk)
+            if (!isValidSf2(destFile)) {
+                destFile.delete()
+                viewModelScope.launch {
+                    userNotification.emit("Tệp không phải định dạng SoundFont (.sf2) hợp lệ (thiếu nhận diện RIFF/sfbk)!")
+                }
+                return
             }
 
             // RAM and File size memory safety check
@@ -200,7 +232,84 @@ class KaraokeViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
+    fun importCustomSoundFontFromFile(sourceFile: File) {
+        if (!sourceFile.exists()) {
+            viewModelScope.launch {
+                userNotification.emit("File không tồn tại: ${sourceFile.absolutePath}")
+            }
+            return
+        }
+        if (!isValidSf2(sourceFile)) {
+            viewModelScope.launch {
+                userNotification.emit("Tệp không phải định dạng SoundFont (.sf2) hợp lệ (thiếu nhận diện RIFF/sfbk)!")
+            }
+            return
+        }
+        val context = getApplication<Application>()
+        val destDir = context.getExternalFilesDir(Environment.DIRECTORY_DOCUMENTS) ?: return
+        if (!destDir.exists()) destDir.mkdirs()
+        val safeName = File(sourceFile.name).name
+        val destFile = File(destDir, safeName)
+        try {
+            if (sourceFile.absolutePath != destFile.absolutePath) {
+                sourceFile.copyTo(destFile, overwrite = true)
+            }
+            val memoryError = synthesizer.checkSoundFontMemorySafety(destFile)
+            if (memoryError != null) {
+                destFile.delete()
+                viewModelScope.launch {
+                    userNotification.emit(memoryError)
+                }
+                return
+            }
+            if (!importedSoundfontPaths.contains(destFile)) {
+                importedSoundfontPaths.add(destFile)
+            }
+            selectProjectSoundfont(destFile)
+        } catch (e: Exception) {
+            viewModelScope.launch {
+                userNotification.emit("Lỗi sao chép file SoundFont: ${e.localizedMessage}")
+            }
+        }
+    }
+
+    fun scanDeviceForSoundFonts(): List<File> {
+        val found = mutableListOf<File>()
+        try {
+            val searchDirs = listOfNotNull(
+                getApplication<Application>().getExternalFilesDir(Environment.DIRECTORY_DOCUMENTS),
+                getApplication<Application>().getExternalFilesDir(Environment.DIRECTORY_MUSIC),
+                getApplication<Application>().getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS),
+                Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS),
+                Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOCUMENTS)
+            )
+            for (dir in searchDirs) {
+                if (dir.exists() && dir.canRead()) {
+                    val files = dir.listFiles { f ->
+                        f.isFile && f.extension.equals("sf2", ignoreCase = true)
+                    }
+                    if (files != null) {
+                        for (f in files) {
+                            if (isValidSf2(f) && !found.any { it.absolutePath == f.absolutePath }) {
+                                found.add(f)
+                            }
+                        }
+                    }
+                }
+            }
+        } catch (e: Exception) {
+            e.printStackTrace()
+        }
+        return found
+    }
+
     fun selectProjectSoundfont(file: File) {
+        if (!isValidSf2(file)) {
+            viewModelScope.launch {
+                userNotification.emit("File không đúng định dạng SoundFont (.sf2 / RIFF-sfbk) hợp lệ.")
+            }
+            return
+        }
         val memoryError = synthesizer.checkSoundFontMemorySafety(file)
         if (memoryError != null) {
             viewModelScope.launch {
@@ -209,15 +318,24 @@ class KaraokeViewModel(application: Application) : AndroidViewModel(application)
             return
         }
         val currentProject = _activeProject.value ?: return
-        val updated = currentProject.copy(
-            soundfontPath = file.absolutePath,
-            lastModified = System.currentTimeMillis()
-        )
         viewModelScope.launch {
-            repository.updateProject(updated)
-            _activeProject.value = updated
-            synthesizer.loadSoundFont(file)
-            userNotification.emit("Đã kích hoạt SoundFont: ${file.name}")
+            synthesizer.loadSoundFont(file) { success, error ->
+                if (success) {
+                    val updated = currentProject.copy(
+                        soundfontPath = file.absolutePath,
+                        lastModified = System.currentTimeMillis()
+                    )
+                    viewModelScope.launch {
+                        repository.updateProject(updated)
+                        _activeProject.value = updated
+                        userNotification.emit("Đã kích hoạt SoundFont: ${file.name}")
+                    }
+                } else {
+                    viewModelScope.launch {
+                        userNotification.emit("Không thể nạp SoundFont: ${error ?: "Lỗi định dạng"}")
+                    }
+                }
+            }
         }
     }
 
@@ -248,7 +366,7 @@ class KaraokeViewModel(application: Application) : AndroidViewModel(application)
                         if (nameIndex != -1) {
                             val name = it.getString(nameIndex)
                             if (!name.isNullOrEmpty()) {
-                                displayName = name
+                                displayName = File(name).name
                             }
                         }
                     }
@@ -345,7 +463,7 @@ class KaraokeViewModel(application: Application) : AndroidViewModel(application)
                 if (nameIndex != -1) {
                     val displayName = it.getString(nameIndex)
                     if (!displayName.isNullOrEmpty()) {
-                        fileName = displayName
+                        fileName = File(displayName).name
                     }
                 }
             }
@@ -449,6 +567,9 @@ class KaraokeViewModel(application: Application) : AndroidViewModel(application)
                 customSignalDotsCount.value = project.signalDotsCount
                 customSignalColor.value = project.signalColor
                 customSignalDurationMs.value = project.signalDurationMs
+                customEnableFade.value = project.enableFadeEffect
+                customFadeInMs.value = project.fadeInMs
+                customFadeOutMs.value = project.fadeOutMs
 
                 // Load appropriate backing track details
                 val matchedPreset = PresetSongs.SONGS.firstOrNull { it.title.equals(project.title, ignoreCase = true) }
@@ -543,6 +664,9 @@ class KaraokeViewModel(application: Application) : AndroidViewModel(application)
                 signalDotsCount = customSignalDotsCount.value,
                 signalColor = customSignalColor.value,
                 signalDurationMs = customSignalDurationMs.value,
+                enableFadeEffect = customEnableFade.value,
+                fadeInMs = customFadeInMs.value,
+                fadeOutMs = customFadeOutMs.value,
                 timedSyllablesJson = JsonHelper.toJson(_syncedSyllables.value)
             )
             repository.updateProject(updated)
@@ -1135,8 +1259,24 @@ class KaraokeViewModel(application: Application) : AndroidViewModel(application)
 
             val customTypeface = CustomFontManager.getAndroidTypeface(fontName, getApplication())
 
-            val linesMap = syllables.groupBy { it.lineIndex }
-            val allLineIndexes = linesMap.keys.sorted()
+            val layoutMode = customLayoutMode.value
+            val stepInMs = customStepInMs.value
+            val stepOutMs = customStepOutMs.value
+            val globalOffsetMs = customGlobalOffsetMs.value
+            val enableFade = customEnableFade.value
+            val fadeInMs = customFadeInMs.value
+            val fadeOutMs = customFadeOutMs.value
+            val row1Align = if (layoutMode == "Centered") "Center" else customRow1Align.value
+            val row2Align = if (layoutMode == "Centered") "Center" else customRow2Align.value
+            val row1OffsetYPx = customRow1OffsetY.value * scaleFactor
+            val row2OffsetYPx = customRow2OffsetY.value * scaleFactor
+
+            val lineSchedules = SubtitleTimelineHelper.buildLineSchedules(
+                syncedSyllables = syllables,
+                layoutMode = layoutMode,
+                stepInMs = stepInMs,
+                stepOutMs = stepOutMs
+            )
 
             // Main Frame Generation Code
             for (frame in 0..totalFrames) {
@@ -1172,55 +1312,68 @@ class KaraokeViewModel(application: Application) : AndroidViewModel(application)
                 }
 
                 // 2. Draw Lyrics Subtitles Overlay (Scaled and positioned bottom-aligned)
-                if (allLineIndexes.isNotEmpty()) {
-                    var currentLineIdx = allLineIndexes.firstOrNull { idx ->
-                        val syls = linesMap[idx] ?: emptyList()
-                        val lineStart = syls.minOfOrNull { it.startTimeMs } ?: 0L
-                        val lineEnd = syls.maxOfOrNull { it.endTimeMs } ?: 0L
-                        currentTimeMs >= lineStart && currentTimeMs <= lineEnd
-                    } ?: allLineIndexes.firstOrNull { idx ->
-                        val syls = linesMap[idx] ?: emptyList()
-                        val lineStart = syls.minOfOrNull { it.startTimeMs } ?: 0L
-                        currentTimeMs < lineStart
-                    } ?: allLineIndexes.lastOrNull() ?: 0
-
-                    val evenLineIdx = if (currentLineIdx % 2 == 0) currentLineIdx else (currentLineIdx + 1)
-                    val oddLineIdx = if (currentLineIdx % 2 == 0) (currentLineIdx + 1) else currentLineIdx
-
-                    val evenSyllables = linesMap[evenLineIdx]?.sortedBy { it.syllableIndex }
-                    val oddSyllables = linesMap[oddLineIdx]?.sortedBy { it.syllableIndex }
-
-                    val padPrep = 3000L
-                    val padPost = 2500L
+                if (lineSchedules.isNotEmpty()) {
+                    val effectiveTimeMs = currentTimeMs + globalOffsetMs
+                    val displayRows = SubtitleTimelineHelper.resolveDisplayRows(
+                        schedules = lineSchedules,
+                        effectiveTimeMs = effectiveTimeMs,
+                        enableFadeEffect = enableFade,
+                        fadeInMs = fadeInMs,
+                        fadeOutMs = fadeOutMs
+                    )
 
                     val paddingX = 40f * scaleFactor
-                    val row2Y = height.toFloat() - (55f * scaleFactor)
-                    val row1Y = row2Y - (fontSize * 1.35f)
+                    val row2Y = height.toFloat() - (55f * scaleFactor) + row2OffsetYPx
+                    val row1Y = if (layoutMode == "One Row") {
+                        height.toFloat() - (55f * scaleFactor) + row1OffsetYPx
+                    } else {
+                        row2Y - (fontSize * 1.35f) + row1OffsetYPx
+                    }
 
-                    // Even Row (Top row, aligned left)
-                    if (evenSyllables != null) {
-                        val firstStart = evenSyllables.firstOrNull()?.startTimeMs ?: 0L
-                        val lastEnd = evenSyllables.lastOrNull()?.endTimeMs ?: 0L
-                        if (currentTimeMs >= (firstStart - padPrep) && currentTimeMs <= (lastEnd + padPost)) {
-                            drawSyllablesLine(canvas, evenSyllables, currentTimeMs, paddingX, row1Y, fontSize,
-                                colorIdle, colorActive, strokeColor, strokeWidth, shadowColor, shadowRadius, customTypeface)
+                    val linePaint = Paint().apply {
+                        textSize = fontSize
+                        typeface = customTypeface
+                    }
+
+                    // Row 1 (Top row, or single row)
+                    displayRows.row1?.let { row1 ->
+                        val alphaInt = (row1.alpha * 255f).toInt().coerceIn(0, 255)
+                        if (alphaInt > 0) {
+                            val saveCount = canvas.saveLayerAlpha(0f, 0f, width.toFloat(), height.toFloat(), alphaInt)
+                            var totalWidth = 0f
+                            row1.syllables.forEach { totalWidth += linePaint.measureText(it.text + if (it.joinWithNext) "" else " ") }
+                            val startX = when (row1Align.uppercase()) {
+                                "CENTER" -> ((width.toFloat() - totalWidth) / 2f).coerceAtLeast(paddingX)
+                                "RIGHT" -> ((width.toFloat() - paddingX) - totalWidth).coerceAtLeast(paddingX)
+                                else -> paddingX
+                            }
+                            drawSyllablesLine(
+                                canvas, row1.syllables, effectiveTimeMs, startX, row1Y, fontSize,
+                                colorIdle, colorActive, strokeColor, strokeWidth, shadowColor, shadowRadius, customTypeface
+                            )
+                            canvas.restoreToCount(saveCount)
                         }
                     }
 
-                    // Odd Row (Bottom row, aligned right)
-                    if (oddSyllables != null) {
-                        val firstStart = oddSyllables.firstOrNull()?.startTimeMs ?: 0L
-                        val lastEnd = oddSyllables.lastOrNull()?.endTimeMs ?: 0L
-                        if (currentTimeMs >= (firstStart - padPrep) && currentTimeMs <= (lastEnd + padPost)) {
-                            val linePaint = Paint().apply {
-                                textSize = fontSize
-                                typeface = customTypeface
+                    // Row 2 (Bottom row)
+                    if (layoutMode != "One Row") {
+                        displayRows.row2?.let { row2 ->
+                            val alphaInt = (row2.alpha * 255f).toInt().coerceIn(0, 255)
+                            if (alphaInt > 0) {
+                                val saveCount = canvas.saveLayerAlpha(0f, 0f, width.toFloat(), height.toFloat(), alphaInt)
+                                var totalWidth = 0f
+                                row2.syllables.forEach { totalWidth += linePaint.measureText(it.text + if (it.joinWithNext) "" else " ") }
+                                val startX = when (row2Align.uppercase()) {
+                                    "CENTER" -> ((width.toFloat() - totalWidth) / 2f).coerceAtLeast(paddingX)
+                                    "RIGHT" -> ((width.toFloat() - paddingX) - totalWidth).coerceAtLeast(paddingX)
+                                    else -> paddingX
+                                }
+                                drawSyllablesLine(
+                                    canvas, row2.syllables, effectiveTimeMs, startX, row2Y, fontSize,
+                                    colorIdle, colorActive, strokeColor, strokeWidth, shadowColor, shadowRadius, customTypeface
+                                )
+                                canvas.restoreToCount(saveCount)
                             }
-                            var totalWidth = 0f
-                            oddSyllables.forEach { totalWidth += linePaint.measureText(it.text + if (it.joinWithNext) "" else " ") }
-                            val startX = (width.toFloat() - paddingX) - totalWidth
-                            drawSyllablesLine(canvas, oddSyllables, currentTimeMs, Math.max(paddingX, startX), row2Y, fontSize,
-                                colorIdle, colorActive, strokeColor, strokeWidth, shadowColor, shadowRadius, customTypeface)
                         }
                     }
                 } else {

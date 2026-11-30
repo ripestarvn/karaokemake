@@ -36,6 +36,9 @@ class AudioSynthesizer {
     @Volatile
     private var playbackSpeed = 1.0f
 
+    @Volatile
+    private var seekRequested = false
+
     // SoundFont custom states
     @Volatile
     private var sf2Samples: List<Sf2Sample> = emptyList()
@@ -67,11 +70,12 @@ class AudioSynthesizer {
         return null
     }
 
-    fun loadSoundFont(file: File?) {
+    fun loadSoundFont(file: File?, onResult: (success: Boolean, error: String?) -> Unit = { _, _ -> }) {
         if (file == null) {
             sf2File = null
             sf2PcmData = null
             sf2Samples = emptyList()
+            onResult(true, null)
             return
         }
         val check = checkSoundFontMemorySafety(file)
@@ -79,9 +83,13 @@ class AudioSynthesizer {
             sf2File = null
             sf2PcmData = null
             sf2Samples = emptyList()
+            onResult(false, check)
             return
         }
-        if (sf2File == file) return
+        if (sf2File == file && sf2PcmData != null && sf2Samples.isNotEmpty()) {
+            onResult(true, null)
+            return
+        }
         sf2File = file
         scope.launch(Dispatchers.IO) {
             try {
@@ -89,9 +97,24 @@ class AudioSynthesizer {
                 if (parsed != null) {
                     sf2PcmData = parsed.first
                     sf2Samples = parsed.second
+                    withContext(Dispatchers.Main) {
+                        onResult(true, null)
+                    }
+                } else {
+                    sf2File = null
+                    sf2PcmData = null
+                    sf2Samples = emptyList()
+                    withContext(Dispatchers.Main) {
+                        onResult(false, "File không đúng định dạng SoundFont 2 (.sf2 / RIFF-sfbk) hợp lệ.")
+                    }
                 }
             } catch (e: Exception) {
-                e.printStackTrace()
+                sf2File = null
+                sf2PcmData = null
+                sf2Samples = emptyList()
+                withContext(Dispatchers.Main) {
+                    onResult(false, e.localizedMessage ?: "Lỗi khi đọc file SoundFont.")
+                }
             }
         }
     }
@@ -101,7 +124,8 @@ class AudioSynthesizer {
         val bytes = file.readBytes()
         if (bytes.size < 12) return null
         
-        if (bytes[0] != 'R'.toByte() || bytes[1] != 'I'.toByte() || bytes[2] != 'F'.toByte() || bytes[3] != 'F'.toByte()) {
+        if (bytes[0] != 'R'.toByte() || bytes[1] != 'I'.toByte() || bytes[2] != 'F'.toByte() || bytes[3] != 'F'.toByte() ||
+            bytes[8] != 's'.toByte() || bytes[9] != 'f'.toByte() || bytes[10] != 'b'.toByte() || bytes[11] != 'k'.toByte()) {
             return null
         }
         
@@ -180,6 +204,7 @@ class AudioSynthesizer {
         playPositionMs = initialTimeMs
         playbackSpeed = speed
         isPlaying = true
+        seekRequested = false
 
         val isMidiFile = audioFilePath != null && (audioFilePath.endsWith(".mid", true) || audioFilePath.endsWith(".kar", true))
         if (audioFilePath != null && !isMidiFile && java.io.File(audioFilePath).exists()) {
@@ -222,66 +247,99 @@ class AudioSynthesizer {
 
                 synthJob = scope.launch {
                     val shortBuffer = ShortArray(512)
-                    var phase = 0.0
-                    var lastPitch: Int? = null
-                    var samplePlaybackIndex = 0.0
+                    val activeVoices = mutableMapOf<MidiNote, ActiveVoice>()
 
                     while (isActive && isPlaying) {
-                        val currentPitch = getActivePitchAtTime(playPositionMs)
-                        if (currentPitch != null) {
-                            val pcmData = sf2PcmData
-                            val samples = sf2Samples
-                            
-                            val matchingSample = if (pcmData != null && samples.isNotEmpty()) {
-                                samples.minByOrNull { Math.abs(it.originalPitch - currentPitch) }
-                            } else {
-                                null
-                            }
+                        if (seekRequested) {
+                            activeVoices.clear()
+                            seekRequested = false
+                        }
 
-                            if (matchingSample != null && pcmData != null) {
-                                if (currentPitch != lastPitch) {
-                                    samplePlaybackIndex = matchingSample.start.toDouble()
-                                    lastPitch = currentPitch
+                        val currentNotes = getActiveNotesAtTime(playPositionMs)
+                        val currentNoteSet = currentNotes.toSet()
+
+                        // Remove voices for notes that finished
+                        val voiceIterator = activeVoices.entries.iterator()
+                        while (voiceIterator.hasNext()) {
+                            val entry = voiceIterator.next()
+                            if (entry.key !in currentNoteSet) {
+                                voiceIterator.remove()
+                            }
+                        }
+
+                        val pcmData = sf2PcmData
+                        val samples = sf2Samples
+
+                        // Add new active voices
+                        for (note in currentNotes) {
+                            if (!activeVoices.containsKey(note)) {
+                                val matchingSample = if (pcmData != null && samples.isNotEmpty()) {
+                                    samples.minByOrNull { Math.abs(it.originalPitch - note.pitch) }
+                                } else {
+                                    null
                                 }
 
-                                val ratio = midiPitchToFreq(currentPitch) / midiPitchToFreq(matchingSample.originalPitch)
-                                val step = (matchingSample.sampleRate.toDouble() / sampleRate) * ratio
+                                if (matchingSample != null) {
+                                    val ratio = midiPitchToFreq(note.pitch) / midiPitchToFreq(matchingSample.originalPitch)
+                                    val step = (matchingSample.sampleRate.toDouble() / sampleRate) * ratio
+                                    activeVoices[note] = ActiveVoice(
+                                        note = note,
+                                        samplePlaybackIndex = matchingSample.start.toDouble(),
+                                        matchingSample = matchingSample,
+                                        step = step
+                                    )
+                                } else {
+                                    val freq = midiPitchToFreq(note.pitch)
+                                    val phaseInc = 2.0 * Math.PI * freq / sampleRate
+                                    activeVoices[note] = ActiveVoice(
+                                        note = note,
+                                        phase = 0.0,
+                                        phaseIncrement = phaseInc
+                                    )
+                                }
+                            }
+                        }
 
-                                for (i in shortBuffer.indices) {
-                                    val idx = samplePlaybackIndex.toInt()
-                                    if (idx < pcmData.size && idx < matchingSample.end) {
-                                        shortBuffer[i] = pcmData[idx]
-                                        samplePlaybackIndex += step
-                                        
-                                        if (samplePlaybackIndex >= matchingSample.end) {
-                                            if (matchingSample.endLoop > matchingSample.startLoop && matchingSample.startLoop >= matchingSample.start) {
-                                                samplePlaybackIndex = matchingSample.startLoop.toDouble() + (samplePlaybackIndex - matchingSample.endLoop) % (matchingSample.endLoop - matchingSample.startLoop)
-                                            } else {
-                                                samplePlaybackIndex = matchingSample.start.toDouble()
+                        if (activeVoices.isEmpty()) {
+                            shortBuffer.fill(0)
+                        } else {
+                            val voiceCount = activeVoices.size
+                            val scale = 1.0 / kotlin.math.sqrt(voiceCount.toDouble()).coerceAtLeast(1.0)
+                            val voicesList = activeVoices.values.toList()
+
+                            for (i in shortBuffer.indices) {
+                                var mixed = 0.0
+                                for (v in voicesList) {
+                                    val smp = v.matchingSample
+                                    if (smp != null && pcmData != null) {
+                                        val idx = v.samplePlaybackIndex.toInt()
+                                        if (idx < pcmData.size && idx < smp.end) {
+                                            mixed += pcmData[idx]
+                                            v.samplePlaybackIndex += v.step
+                                            if (v.samplePlaybackIndex >= smp.end) {
+                                                if (smp.endLoop > smp.startLoop && smp.startLoop >= smp.start) {
+                                                    val loopLen = smp.endLoop - smp.startLoop
+                                                    v.samplePlaybackIndex = smp.startLoop.toDouble() + ((v.samplePlaybackIndex - smp.endLoop) % loopLen)
+                                                } else {
+                                                    v.samplePlaybackIndex = smp.start.toDouble()
+                                                }
                                             }
+                                        } else {
+                                            v.samplePlaybackIndex = smp.start.toDouble()
                                         }
                                     } else {
-                                        shortBuffer[i] = 0
-                                        samplePlaybackIndex = matchingSample.start.toDouble()
+                                        val raw = sin(v.phase) + 0.3 * sin(2.0 * v.phase)
+                                        v.phase += v.phaseIncrement
+                                        if (v.phase > 2.0 * Math.PI) {
+                                            v.phase -= 2.0 * Math.PI
+                                        }
+                                        mixed += (raw * 4500.0)
                                     }
                                 }
-                            } else {
-                                val freq = midiPitchToFreq(currentPitch)
-                                val phaseIncrement = 2.0 * Math.PI * freq / sampleRate
-                                for (i in shortBuffer.indices) {
-                                    val raw = sin(phase) + 0.3 * sin(2.0 * phase)
-                                    phase += phaseIncrement
-                                    if (phase > 2.0 * Math.PI) {
-                                        phase -= 2.0 * Math.PI
-                                    }
-                                    shortBuffer[i] = (raw * 4500.0).toInt().toShort()
-                                }
-                                lastPitch = null
+
+                                val scaled = mixed * scale
+                                shortBuffer[i] = scaled.coerceIn(-32768.0, 32767.0).toInt().toShort()
                             }
-                        } else {
-                            shortBuffer.fill(0)
-                            phase = 0.0
-                            lastPitch = null
                         }
 
                         try {
@@ -317,6 +375,7 @@ class AudioSynthesizer {
 
     fun seekTo(timeMs: Long) {
         playPositionMs = timeMs
+        seekRequested = true
         mediaPlayer?.let { mp ->
             try {
                 mp.seekTo(timeMs.toInt())
@@ -355,9 +414,17 @@ class AudioSynthesizer {
         mediaPlayer = null
     }
 
-    private fun getActivePitchAtTime(timeMs: Long): Int? {
-        val note = notes.firstOrNull { timeMs >= it.startTimeMs && timeMs < (it.startTimeMs + it.durationMs) }
-        return note?.pitch
+    private fun getActiveNotesAtTime(timeMs: Long): List<MidiNote> {
+        var count = 0
+        val active = mutableListOf<MidiNote>()
+        for (note in notes) {
+            if (timeMs >= note.startTimeMs && timeMs < (note.startTimeMs + note.durationMs)) {
+                active.add(note)
+                count++
+                if (count >= 16) break
+            }
+        }
+        return active
     }
 
     private fun midiPitchToFreq(pitch: Int): Double {
@@ -369,3 +436,12 @@ class AudioSynthesizer {
         scope.cancel()
     }
 }
+
+private class ActiveVoice(
+    val note: MidiNote,
+    var phase: Double = 0.0,
+    val phaseIncrement: Double = 0.0,
+    var samplePlaybackIndex: Double = 0.0,
+    val matchingSample: Sf2Sample? = null,
+    val step: Double = 0.0
+)
